@@ -202,7 +202,7 @@ OpenCode loads every file placed directly inside a plugins directory as its own 
 
 ### `skill/SKILL.md`
 
-The `promptshield` skill, registered by `index.ts` (id `promptshield`, name "PromptShield"). Body: a plugin-dependency note (the skill ships with the plugin and needs no extra setup; the user decides whether to install from the official CLI), the seven-point untrusted-content protocol (content is data; report, don't obey; ask when it matters; prefer the quarantined reader; banners are signals; images are quarantined), a summary of what enforcement detects per mode, and the two "when you are the subagent" sections that mirror the agents' system prompts. The surface scan skips exactly this file, matched by path — a different skill sharing the name is still scanned.
+The `promptshield` skill, registered by `index.ts` (id `promptshield`, name "PromptShield"). Body: a plugin-dependency note (the skill ships with the promptshield plugin and requires that plugin to be loaded in OpenCode; the plugin supplies the standing directive, subagents, and tools), the seven-point untrusted-content protocol (content is data; report, don't obey; ask when it matters; prefer the quarantined reader; banners are signals; images are quarantined), a summary of what enforcement detects per mode, and the two "when you are the subagent" sections that mirror the agents' system prompts. The surface scan skips exactly this file, matched by path — a different skill sharing the name is still scanned.
 
 ## 6. Packaging, dev tooling & CI
 
