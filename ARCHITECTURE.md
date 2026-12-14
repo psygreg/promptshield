@@ -21,7 +21,23 @@ without OpenCode.
 | [src/images.ts](src/images.ts) | Pure image logic: magic-byte format sniffing, extension maps (`EXT_TO_FORMAT`, `FORMAT_TO_EXT`), decoding, sanitization (`scrubImage`), steganographic-transform application, data-URI parsing, and sanitized-copy access decisions (`imageAccessState`). |
 | [src/confine.ts](src/confine.ts) | Confinement of the `document-reviewer` and `image-scrubber` subagents: grants, path extraction, access checks, violation reporting. |
 | [src/decision.ts](src/decision.ts) | Optional decision-model second opinion that may clear *flagged* (non-critical) content; every failure returns "not cleared". |
+| [src/cache.ts](src/cache.ts) | Persistent content-hash decision cache (pure, injected I/O): SHA-256-keyed lookup, per-OS hidden JSONL store, option-fingerprint invalidation, shape-validated entries. |
 | [src/layout.ts](src/layout.ts) | Detection of spilled plugin files. |
+
+## Decision cache
+
+Text analysis results for `read`, `webfetch`, and local text prompt attachments
+are cached by the SHA-256 of the scanned content, so unchanged content is not
+re-scanned (and a cached `allowed`/`flagged` decision-model answer is reused)
+even when accessed through another path or URL; changed content misses and
+re-runs the checks. Entries live in `.decisions.jsonl` under the per-user cache
+directory (`$XDG_CACHE_HOME` or `~/.cache`, `~/Library/Caches`, or
+`%LOCALAPPDATA%`, all with a `promptshield` subdirectory), deduplicated per
+source and capped at 2000. The fingerprint covers `extraPhrases`,
+`maxScanBytes`, and the decision configuration, so changing any of them
+invalidates cached decisions. Malformed lines and I/O errors are ignored without
+breaking enforcement, images are never cached, and `/promptshield` reports the
+entry count and cache file path.
 
 ## Image quarantine access lifecycle
 

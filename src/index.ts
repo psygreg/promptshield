@@ -18,7 +18,7 @@
  *    through its single `image_scrub` tool.
  */
 
-import { mkdir, open, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises"
+import { mkdir, open, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { realpath as fsRealpath } from "node:fs/promises"
 import { homedir, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -27,7 +27,8 @@ import { createHash, randomBytes } from "node:crypto"
 import { readdirSync, readFileSync, statSync, type Dirent } from "node:fs"
 import { Agent, Plugin, Skill } from "@opencode/plugin"
 import { scanText, type ScanReport } from "./detect.js"
-import { createDecisionGate, shouldConsultDecision } from "./decision.js"
+import { cacheFingerprint, createDecisionCache, decisionCacheFile, sha256Hex, type CachedAnalysis, type CacheReview } from "./cache.js"
+import { createDecisionGate, shouldConsultDecision, type DecisionReview } from "./decision.js"
 import { actionFor, isTrustedPath, parseOptions, removedOptionsIn, surfaceActionFor, type Options } from "./policy.js"
 import { analyzeSurface, type SurfaceItem } from "./surface.js"
 import { sanitizeText, type ScanReport as SurfaceReport } from "./detect.js"
@@ -415,6 +416,78 @@ export default Plugin.define({
           resolveToken: options.decision.provider === "opencode-go" ? openCodeGoTokenResolver(ctx) : undefined,
         })
       : undefined
+
+    // ---------------------------------------------------------------------
+    // Decision cache: content-analysis results keyed by SHA-256, persisted as
+    // a hidden JSONL list under the standard per-user cache directory.
+    // ---------------------------------------------------------------------
+    const cacheFile = decisionCacheFile(process.platform, process.env, homedir())
+    const decisionCache = createDecisionCache({
+      fingerprint: cacheFingerprint({
+        extraPhrases: options.extraPhrases,
+        maxScanBytes: options.maxScanBytes,
+        decision: options.decision,
+      }),
+      load: () => readFile(cacheFile, "utf8").catch(() => null),
+      save: async (text) => {
+        await mkdir(dirname(cacheFile), { recursive: true })
+        const temp = `${cacheFile}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`
+        try {
+          await writeFile(temp, text, { encoding: "utf8", mode: 0o600 })
+          await rename(temp, cacheFile)
+        } catch (error) {
+          await unlink(temp).catch(() => {})
+          throw error
+        }
+      },
+    })
+
+    /** Map the decision gate's outcome to the cacheable review value. */
+    const outcomeOf = (review: DecisionReview | undefined): CacheReview | null => {
+      if (review === undefined) return null
+      if (review.allowed) return "allowed"
+      return review.reason === "not-applicable" ? null : review.reason
+    }
+
+    /**
+     * Content hash is the cache key: a hit reuses the stored scan report and
+     * any final decision-model answer regardless of source path/URL. Unresolved
+     * reviews (unavailable) are retried while the gate still applies.
+     */
+    const analyzeCached = async (source: string | undefined, text: string): Promise<CachedAnalysis> => {
+      const digest = sha256Hex(text)
+      const cached = await decisionCache.lookup(digest).catch(() => undefined)
+      if (cached !== undefined) {
+        let { report, review } = cached
+        if (review !== "allowed" && review !== "flagged" && decisionGate && shouldConsultDecision(report)) {
+          review = outcomeOf(await decisionGate.review(text, report))
+          const updated = { report, review }
+          if (source !== undefined) await decisionCache.record(source, digest, updated).catch(() => {})
+          return updated
+        }
+        return { report, review }
+      }
+      const report = scanText(text, { extraPhrases: options.extraPhrases, maxBytes: options.maxScanBytes })
+      let review: CacheReview | null = null
+      if (decisionGate && shouldConsultDecision(report)) {
+        review = outcomeOf(await decisionGate.review(text, report))
+      }
+      const analysis = { report, review }
+      if (source !== undefined) await decisionCache.record(source, digest, analysis).catch(() => {})
+      return analysis
+    }
+
+    /** Cache source label for tools whose results identify a file or URL. */
+    const cacheSourceFor = (tool: string, input: unknown): string | undefined => {
+      const fields = typeof input === "object" && input !== null ? (input as { path?: unknown; url?: unknown }) : {}
+      if (tool === "read" && typeof fields.path === "string" && fields.path.length > 0) {
+        return targetPath(fields.path, ctx.location?.directory)
+      }
+      if (tool === "webfetch" && typeof fields.url === "string" && fields.url.length > 0) {
+        return fields.url
+      }
+      return undefined
+    }
 
     // ---------------------------------------------------------------------
     // Image quarantine state: sanitized copies registered here are the only
@@ -1236,7 +1309,8 @@ export default Plugin.define({
           return
         }
 
-        const report = scanText(text, { extraPhrases: options.extraPhrases, maxBytes: options.maxScanBytes })
+        const cacheSource = cacheSourceFor(event.tool, event.input)
+        const { report, review } = await analyzeCached(cacheSource, text)
         if (report.verdict === "clean") {
           if (rich) {
             event.result = annotateResult(result, richDocumentAdvisory(`${rich.name ?? rich.uri}`, rich.mime)) as typeof event.result
@@ -1249,27 +1323,24 @@ export default Plugin.define({
         // Opt-in decision model: a second opinion on flagged (never critical)
         // content. Clearance lets the original content through without a
         // banner or permission prompt; any doubt keeps the normal flow.
-        if (decisionGate && shouldConsultDecision(report)) {
-          const review = await decisionGate.review(text, report)
-          if (review.allowed) {
-            if (rich) {
-              event.result = annotateResult(result, richDocumentAdvisory(`${rich.name ?? rich.uri}`, rich.mime)) as typeof event.result
-              result = event.result as ResultLike
-            }
-            applyPendingBanner()
-            if (event.tool === "subagent") clearImagesFromReport(text, report)
-            void logFinding({
-              time: new Date().toISOString(),
-              kind: "tool",
-              tool: event.tool,
-              source: target,
-              verdict: report.verdict,
-              score: report.score,
-              signals: report.detections.map((d) => `${d.id}:${d.count}`),
-              action: "decision-cleared",
-            })
-            return
+        if (review === "allowed") {
+          if (rich) {
+            event.result = annotateResult(result, richDocumentAdvisory(`${rich.name ?? rich.uri}`, rich.mime)) as typeof event.result
+            result = event.result as ResultLike
           }
+          applyPendingBanner()
+          if (event.tool === "subagent") clearImagesFromReport(text, report)
+          void logFinding({
+            time: new Date().toISOString(),
+            kind: "tool",
+            tool: event.tool,
+            source: target,
+            verdict: report.verdict,
+            score: report.score,
+            signals: report.detections.map((d) => `${d.id}:${d.count}`),
+            action: "decision-cleared",
+          })
+          return
         }
 
         let action = actionFor(report, options)
@@ -1377,18 +1448,15 @@ export default Plugin.define({
             keep.push(file)
             continue
           }
-          const report = scanText(content, { extraPhrases: options.extraPhrases, maxBytes: options.maxScanBytes })
+          const { report, review } = await analyzeCached(local, content)
           if (report.verdict === "clean") {
             keep.push(file)
             continue
           }
-          if (decisionGate && shouldConsultDecision(report)) {
-            const review = await decisionGate.review(content, report)
-            if (review.allowed) {
-              cleared.push({ name, report })
-              keep.push(file)
-              continue
-            }
+          if (review === "allowed") {
+            cleared.push({ name, report })
+            keep.push(file)
+            continue
           }
           const action = actionFor(report, options)
           if (action === "confirm") {
@@ -1517,6 +1585,7 @@ export default Plugin.define({
             } catch {
               // ignore
             }
+            const cacheInfo = await decisionCache.info().catch(() => ({ entries: 0 }))
             const lines = [
               `promptshield status: mode=${options.mode}, maxScanBytes=${options.maxScanBytes}, agent=${options.agent}, directive=${options.directive}, skill=${options.skill}`,
               ...(degradedNotice ? [degradedNotice] : []),
@@ -1538,6 +1607,7 @@ export default Plugin.define({
               options.decision.enabled
                 ? `decision=${options.decision.provider}/${options.decision.model}; clears flagged content only (critical findings always pass through the normal policy)`
                 : `decision=off (decision-model clearance disabled)`,
+              `decision cache: ${cacheInfo.entries} entries at ${cacheFile}`,
               ...(removedOptions.length > 0
                 ? [`ignored options ${removedOptions.join(", ")}: exemptions by name were removed, so these have no effect (see the promptshield README)`]
                 : []),

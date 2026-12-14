@@ -356,6 +356,38 @@ Every finding is recorded (capped at `logLimit` entries). Run the
 `/promptshield` command to see the mode, configuration, and recent
 findings.
 
+### Decision cache
+
+A default-on persistent cache of content-analysis decisions: when the same
+content (by SHA-256) has already been scanned, the cached verdict and its
+decision-model review are reused instead of re-scanning. Sources are `read`
+tool results (absolute local path), `webfetch` tool results (URL), and local
+text prompt attachments (absolute path). Content is re-read and hashed on every
+access; a matching entry is reused even when the content is now read from a
+different path/URL, and a changed hash (same source, new contents) misses and
+re-runs the checks, replacing that source's entry. The decision model is
+skipped whenever a cached `allowed`/`flagged` answer applies.
+
+Entries live in a hidden JSONL list (`.decisions.jsonl`) in the standard
+per-user cache directory:
+
+- Linux: `$XDG_CACHE_HOME/promptshield/.decisions.jsonl`, or
+  `~/.cache/promptshield/.decisions.jsonl` when `XDG_CACHE_HOME` is unset/empty.
+- macOS: `~/Library/Caches/promptshield/.decisions.jsonl`.
+- Windows: `%LOCALAPPDATA%\promptshield\.decisions.jsonl` (fallback
+  `~/AppData/Local/promptshield/.decisions.jsonl`).
+
+Each entry records the source path/URL, the content SHA-256, a fingerprint of
+the scanner/decision-model settings (`extraPhrases`, `maxScanBytes`, and the
+decision provider/model/baseURL/threshold/maxChars/enabled), the cached
+`ScanReport`, the decision-model review outcome (`allowed`, `flagged`,
+`unavailable`, or null), and a timestamp. Entries are deduplicated per source
+and bounded to 2000. The cache is invalidated when the scanner/decision
+fingerprint changes. Cache lookups and writes fail closed — malformed entries
+are ignored and I/O errors never break enforcement — and image quarantine
+still runs every time (the cache only holds text analysis). `/promptshield`
+prints `decision cache: <N> entries at <cacheFile>`.
+
 ## Options
 
 | Option | Default | Description |
@@ -422,9 +454,10 @@ bun run check   # tsc --noEmit
 ```
 
 The detection engine (`src/detect.ts`), application layer (`src/apply.ts`),
-decision gate (`src/decision.ts`), and image quarantine (`src/images.ts`) are
-pure modules with no OpenCode imports, so the core logic is fully
-unit-testable. `src/index.ts` wires them into the OpenCode plugin API.
+decision gate (`src/decision.ts`), decision cache (`src/cache.ts`), and image
+quarantine (`src/images.ts`) are pure modules with no OpenCode imports, so the
+core logic is fully unit-testable. `src/index.ts` wires them into the OpenCode
+plugin API.
 
 ## License
 

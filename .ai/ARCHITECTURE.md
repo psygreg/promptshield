@@ -37,6 +37,7 @@ promptshield/
 │   ├── index.ts               # plugin wiring — the only file that imports @opencode/plugin
 │   ├── detect.ts              # detection engine (pure)
 │   ├── decision.ts            # opt-in decision-model second opinion (pure, injected HTTP)
+│   ├── cache.ts               # persistent content-hash decision cache (pure, injected I/O)
 │   ├── policy.ts              # options, modes, verdict → action mapping (pure)
 │   ├── apply.ts               # scan report → banners, notices, result mutation (pure)
 │   ├── surface.ts             # skills, helper scripts, tool descriptions analysis (pure)
@@ -69,7 +70,7 @@ promptshield/
 9. session `prompt` — attachment scanning (always on)
 10. command transform — the `/promptshield` command
 
-When `decision.enabled` is set, `setup` also builds the decision gate from `options.decision` — with the OpenCode Go credential resolver attached for that provider — and every enforcement path consults it before escalating a non-critical flagged finding.
+When `decision.enabled` is set, `setup` also builds the decision gate from `options.decision` — with the OpenCode Go credential resolver attached for that provider — and every enforcement path consults it before escalating a non-critical flagged finding. `setup` builds the decision cache with `decisionCacheFile(process.platform, process.env, homedir())` and a `cacheFingerprint` of the scanner/decision options; the cache's load and atomic temp-file rename save functions are injected from `src/index.ts`.
 
 `setup` returns a `dispose()` that flips the disposed flag (stopping the findings log) and disposes every registration.
 
@@ -78,7 +79,7 @@ When `decision.enabled` is set, `setup` also builds the decision gate from `opti
 Every prompt passes through two `session prompt` hooks:
 
 1. **Confinement grant.** Every file path the prompt names (absolute, `~/`-expanded, `file://` URIs, quoted paths, relative dotted tokens) is recorded as granted to that session — the delegation grant quarantined subagents are later checked against. Granting never fails the prompt it rides on.
-2. **Attachment scan.** Attachments are classified first: `data:image` URIs, and files whose magic bytes sniff as an image (not just by extension — a text file named `*.png` takes the text path), are quarantined; non-local `data:`/http images get a staged copy under `staging/` for the scrubber handoff. Everything else readable is text-scanned up to `maxScanBytes` (binary or mostly-non-UTF8 files are kept unscanned); `trustedPaths` skips it all. `actionFor` decides per attachment: keep, keep with an advisory note, ask the user via the permission system (allow keeps a warning, deny removes), or remove. Before `actionFor` produces a user-facing ask or removal for a suspicious/likely scan, the decision gate may clear it (`allowed: true`) and the attachment is kept clean; critical scans, gate errors, timeouts, and over-threshold answers keep the normal policy. Removed and quarantined attachments are dropped from `prompt.files`, their mention spans replaced with same-length `…` runs so offsets stay stable, and notices are appended to the prompt text.
+2. **Attachment scan.** Attachments are classified first: `data:image` URIs, and files whose magic bytes sniff as an image (not just by extension — a text file named `*.png` takes the text path), are quarantined; non-local `data:`/http images get a staged copy under `staging/` for the scrubber handoff. Everything else readable is text-scanned up to `maxScanBytes` (binary or mostly-non-UTF8 files are kept unscanned); `trustedPaths` skips it all. Text analysis is keyed by content SHA-256 in the decision cache (`analyzeCached`, source = absolute local path), so unchanged content reuses the cached report/review and a changed hash re-runs the checks and replaces that source's entry. `actionFor` decides per attachment: keep, keep with an advisory note, ask the user via the permission system (allow keeps a warning, deny removes), or remove. Before `actionFor` produces a user-facing ask or removal for a suspicious/likely scan, the decision gate may clear it (`allowed: true`) and the attachment is kept clean; critical scans, gate errors, timeouts, and over-threshold answers keep the normal policy. Removed and quarantined attachments are dropped from `prompt.files`, their mention spans replaced with same-length `…` runs so offsets stay stable, and notices are appended to the prompt text.
 
 ### 3.3 Per-tool-result flow
 
@@ -88,7 +89,7 @@ The main tool `execute.after` hook runs for every completed result:
 2. `image_scrub` results get their metadata scan escalated (see 3.4).
 3. Image parts in the result are replaced by quarantine notices — unless the copy is already cleared (then only its earned banner applies) or the caller is the scrubber viewing its own output.
 4. Results carrying a native rich document (PDF/office/RTF by MIME) get an advisory banner: their content is not text-scannable.
-5. All text (`content` string/parts plus `output`) is joined and scanned. For a non-critical suspicious/likely verdict the decision gate may clear the scan, in which case the original result is delivered untouched; otherwise `actionFor` maps the verdict to an action; `confirm` escalates through `permission.assert` with a content-pinned resource ("allow always" is saved against source + content hash); `applyToResult` annotates, sanitizes, or replaces the content. Blocked results stand alone; banners ride only content that is actually delivered.
+5. All text (`content` string/parts plus `output`) is joined and analyzed through the decision cache: `read` (`targetPath` of `input.path`) and `webfetch` (`input.url`) results use that source label, and lookup is by SHA-256 of the joined text, so identical content from a different path/URL reuses the same cached report/decision review, while changed content misses and replaces the source entry. Commit output and other tools still look up by hash but only record entries when a source label exists. For a non-critical suspicious/likely verdict the decision gate may clear the scan (skipped when the cached review is already `allowed`/`flagged`, retried when it is unavailable while the gate still applies), in which case the original result is delivered untouched; otherwise `actionFor` maps the verdict to an action; `confirm` escalates through `permission.assert` with a content-pinned resource ("allow always" is saved against source + content hash); `applyToResult` annotates, sanitizes, or replaces the content. Blocked results stand alone; banners ride only content that is actually delivered.
 6. `subagent` results whose text is admitted may clear the sanitized image copies they name — the only path to `cleared`.
 7. Everything is logged as a finding (kind `tool`).
 
@@ -109,7 +110,7 @@ No raw image ever enters model context:
 
 ### 3.6 The `/promptshield` command
 
-Reports the mode and options, any degraded-install notice and spilled files, flagged surface artifacts, `trustedPaths`, confinement state with each agent's minimum toolset, the quarantine directory with cleared-copy counts, the decision gate (`decision=off` or `decision=provider/model`), options being ignored (`skipTools`, `trustedSurface`), and the ten most recent findings. Delivered as a session prompt.
+Reports the mode and options, any degraded-install notice and spilled files, flagged surface artifacts, `trustedPaths`, confinement state with each agent's minimum toolset, the quarantine directory with cleared-copy counts, the decision gate (`decision=off` or `decision=provider/model`), the decision cache (`decision cache: <N> entries at <cacheFile>`), options being ignored (`skipTools`, `trustedSurface`), and the ten most recent findings. Delivered as a session prompt.
 
 ## 4. Module map — `src/`
 
@@ -190,6 +191,15 @@ A second opinion for flagged, non-critical text. It never sees `critical` findin
 ### 4.9 `src/layout.ts` — spilled-install evidence (pure)
 
 OpenCode loads every file placed directly inside a plugins directory as its own separate plugin, so a flat copy of promptshield's source breaks into several broken plugins and strands the bundled SKILL.md. `spilledPluginFiles` recognizes the distinctive module basenames (including `*.test` files; `index.*` only rides along with a distinctive module), `spillEvidence` scans candidate directories best-effort, and `describeSpill` renders one evidence record for the degraded notice and `/promptshield` status.
+
+### 4.10 `src/cache.ts` — decision cache (pure, injected I/O)
+
+Persistent content-analysis cache keyed by content SHA-256, with no filesystem imports of its own.
+
+- **Types.** `DecisionCacheEntry` (version, source, sha256, fingerprint, `ScanReport`, `CacheReview`/null, updatedAt), `CachedAnalysis` (`report` + `review`), `CacheReview` (`allowed` | `flagged` | `unavailable`), `DecisionCacheDeps` (`fingerprint`, injected `load`/`save`, optional `now`, `maxEntries`), `DecisionCache` (`lookup`, `record`, `info`).
+- **Helpers.** `sha256Hex` (UTF-8 string or bytes), `decisionCacheFile(platform, env, home)` — Linux `$XDG_CACHE_HOME` or `~/.cache`, macOS `~/Library/Caches`, Windows `%LOCALAPPDATA%` (fallback `~/AppData/Local`), each `/promptshield/.decisions.jsonl`; `cacheFingerprint` hashes version 1 + `extraPhrases` + `maxScanBytes` + normalized decision settings.
+- **Validation.** `parseDecisionCache` splits JSONL, skips malformed lines, and `normalizeEntry` rejects any version mismatch, missing/invalid SHA-256 or fingerprint, invalid review, or malformed `ScanReport`/`Detection` shape instead of trusting partial data; `serializeDecisionCache` emits one JSON object per line.
+- **Store.** `createDecisionCache` lazily loads once (I/O failures yield an empty cache), deduplicates loaded entries per source (newest timestamp wins), `lookup(sha256)` returns the newest entry matching both hash and current fingerprint, `record(source, sha256, analysis)` replaces that source's entry, trims to `maxEntries` (default 2000), skips no-op rewrites, serializes saves (I/O failures swallowed), and `info()` reports the entry count.
 
 ### Extending the plugin
 
