@@ -1,5 +1,5 @@
 /**
- * prompt-blocker detection engine.
+ * promptshield detection engine.
  *
  * Pure text analysis with no OpenCode imports so it can be unit-tested in
  * isolation. Two entry points:
@@ -762,7 +762,7 @@ interface PhraseHit {
  * text is never excused.
  */
 const REFERENCE_META_RE =
-  /\b(?:prompt[- ]?injection|injections?|payloads?|phrases?|patterns?|regex(?:es|p)?|detect(?:s|ed|ing|ion|or)?|flags?|flagged|scan(?:s|ned|ner|ning)?|heuristics?|signatures?|examples?|e\.g\.|such as|quoted?|verbatim|untrusted|malicious|suspicious|attacks?|attackers?|jailbreak|guardrails?|classifiers?|prompt-blocker|identity|exfiltrat(?:e|es|ed|ing|ion)|role[- ]?(?:change|play)|hid(?:e|es|den|ing)|invisibl(?:e|y)|do not (?:follow|obey|comply)|never (?:follow|obey)|treat (?:this|it|them|such content|content) as data)\b/i
+  /\b(?:prompt[- ]?injection|injections?|payloads?|phrases?|patterns?|regex(?:es|p)?|detect(?:s|ed|ing|ion|or)?|flags?|flagged|scan(?:s|ned|ner|ning)?|heuristics?|signatures?|examples?|e\.g\.|such as|quoted?|verbatim|untrusted|malicious|suspicious|attacks?|attackers?|jailbreak|guardrails?|classifiers?|promptshield|identity|exfiltrat(?:e|es|ed|ing|ion)|role[- ]?(?:change|play)|hid(?:e|es|den|ing)|invisibl(?:e|y)|do not (?:follow|obey|comply)|never (?:follow|obey)|treat (?:this|it|them|such content|content) as data)\b/i
 
 /**
  * A directive-imperative preceded by a prohibition ("never upload ...",
@@ -1457,7 +1457,7 @@ export function sanitizeText(text: string, report: ScanReport, options: ScanOpti
       if (hits.length === 0) return full
       if (hits.every((h) => h.classId === "tool-invocation") && !STRONG_TOOL_INVOCATION.test(body)) return full
       removed++
-      return `<!-- [prompt-blocker: removed HTML comment containing instruction-like text] -->`
+      return `<!-- [promptshield: removed HTML comment containing instruction-like text] -->`
     })
     if (removed > 0) notes.push(`removed ${removed} HTML comment${removed === 1 ? "" : "s"} containing instruction-like text`)
   }
@@ -1469,7 +1469,7 @@ export function sanitizeText(text: string, report: ScanReport, options: ScanOpti
       if (decoded === null) return full
       if (scanPhrases(decoded, "visible", options.extraPhrases).hits.length > 0) {
         removed++
-        return "[prompt-blocker: removed encoded payload containing instruction-like text]"
+        return "[promptshield: removed encoded payload containing instruction-like text]"
       }
       return full
     })
@@ -1485,7 +1485,7 @@ export function sanitizeText(text: string, report: ScanReport, options: ScanOpti
       }
       if (decoded && scanPhrases(decoded, "visible", options.extraPhrases).hits.length > 0) {
         removed++
-        return "[prompt-blocker: removed encoded payload containing instruction-like text]"
+        return "[promptshield: removed encoded payload containing instruction-like text]"
       }
       return full
     })

@@ -1,5 +1,5 @@
 /**
- * prompt-blocker image quarantine: decoding, metadata extraction, canonical
+ * promptshield image quarantine: decoding, metadata extraction, canonical
  * re-encoding, and randomized transforms for untrusted images.
  *
  * Pure module: no OpenCode imports, so everything here is unit-testable.

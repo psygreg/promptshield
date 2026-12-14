@@ -1,5 +1,5 @@
 /**
- * prompt-blocker policy: plugin options, defaults, and how verdicts map to
+ * promptshield policy: plugin options, defaults, and how verdicts map to
  * actions in each enforcement mode.
  */
 
@@ -23,9 +23,9 @@ export interface Options {
   agent: boolean
   /** Inject the standing untrusted-content directive into model calls. Default true. */
   directive: boolean
-  /** Register the prompt-blocker skill. Default true. */
+  /** Register the promptshield skill. Default true. */
   skill: boolean
-  /** Findings kept in the log surfaced by the /prompt-blocker command. Default 50. */
+  /** Findings kept in the log surfaced by the /promptshield command. Default 50. */
   logLimit: number
   /** Verdict level at which "confirm" escalation happens in permissive mode. */
   permissiveConfirmAt: Verdict
@@ -40,7 +40,7 @@ export interface Options {
 /**
  * Options removed because they exempted content by name (tool, skill, or script
  * ids). Anyone can choose a name, so such exemptions are loopholes. They are
- * reported in /prompt-blocker status rather than silently ignored.
+ * reported in /promptshield status rather than silently ignored.
  */
 export const REMOVED_OPTIONS = ["skipTools", "trustedSurface"]
 

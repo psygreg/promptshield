@@ -1,6 +1,6 @@
-# prompt-blocker — Architecture
+# PromptShield — Architecture
 
-prompt-blocker is an OpenCode plugin that guards the model against prompt injection
+promptshield is an OpenCode plugin that guards the model against prompt injection
 and image-borne steganographic payloads. Untrusted content entering agent context is
 scanned, and anything flagged is annotated, sanitized, confirmed with the user, or
 blocked — fail-closed: undecodable or unrecognized input is refused, never guessed at.
@@ -30,7 +30,7 @@ Images are the one medium where the model must never see raw bytes directly
 lifecycle is:
 
 1. **Staging.** Image parts in chat input or tool results are extracted into a
-   per-session staging directory under `/tmp/prompt-blocker-quarantine/`; the
+   per-session staging directory under `/tmp/promptshield-quarantine/`; the
    model sees a notice instead of the image.
 2. **Scrubbing.** The `image_scrub` tool decodes inside the quarantine, strips
    all metadata, flattens animation, re-encodes canonically, and applies

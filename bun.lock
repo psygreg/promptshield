@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "prompt-blocker",
+      "name": "promptshield",
       "devDependencies": {
         "@opencode/plugin": "latest",
         "bun-types": "latest",

@@ -3,12 +3,12 @@
  *
  * OpenCode loads every file placed directly inside a plugins directory
  * (`.opencode/plugins/`, `~/.config/opencode/plugins/`) as its own separate
- * plugin. A manual or agent-driven install that copies prompt-blocker's
+ * plugin. A manual or agent-driven install that copies promptshield's
  * source files flat into such a directory therefore breaks the plugin into
  * several broken plugins and strands its bundled skill document — the
  * "files spilled out of a proper directory" failure. This module recognizes
  * that layout so the plugin can name the leftover files in its degraded
- * notice and its `/prompt-blocker` status instead of guessing.
+ * notice and its `/promptshield` status instead of guessing.
  *
  * Pure module: no OpenCode imports, so the matcher is unit-testable.
  */
@@ -16,7 +16,7 @@
 import { readdirSync } from "node:fs"
 
 /**
- * Basenames (without extension) of prompt-blocker's own runtime modules.
+ * Basenames (without extension) of promptshield's own runtime modules.
  * Their presence as loose `.ts`/`.js` files in a plugins directory is strong
  * evidence of a spilled install. `index` is excluded: a single `index.ts` is
  * too generic to stand alone as evidence. Test files count too — they are
@@ -34,7 +34,7 @@ const OWN_MODULES = new Set([
   "decision.test",
 ])
 
-/** Which of `files` look like prompt-blocker's runtime modules. */
+/** Which of `files` look like promptshield's runtime modules. */
 export function spilledPluginFiles(files: string[]): string[] {
   const distinctive: string[] = []
   for (const file of files) {
@@ -43,7 +43,7 @@ export function spilledPluginFiles(files: string[]): string[] {
       : file.slice(0, file.lastIndexOf("."))
     if (base !== "" && OWN_MODULES.has(base)) distinctive.push(file)
   }
-  // `index.ts` / `index.js` only ride along when prompt-blocker's distinctive
+  // `index.ts` / `index.js` only ride along when promptshield's distinctive
   // modules are part of the same spill; alone the name is too common to report.
   const hits = [...distinctive]
   if (distinctive.length > 0 && (files.includes("index.ts") || files.includes("index.js")))

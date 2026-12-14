@@ -1,5 +1,5 @@
 /**
- * prompt-blocker confinement: dynamic, per-session file allowlists and minimum
+ * promptshield confinement: dynamic, per-session file allowlists and minimum
  * toolsets for the plugin's quarantined subagents.
  *
  * The two containment agents (document-reviewer, image-scrubber) get static
@@ -35,7 +35,7 @@ export const AGENT_TOOLS: Record<ConfinedAgent, readonly string[]> = {
 }
 
 /** Marker carried by every confinement notice, so report rewrites can detect their own text. */
-export const CONFINEMENT_MARKER = "prompt-blocker CRITICAL"
+export const CONFINEMENT_MARKER = "promptshield CRITICAL"
 
 const MAX_GRANT_SESSIONS = 200
 const MAX_GRANTS_PER_SESSION = 64
@@ -285,7 +285,7 @@ export function generateError(v: Violation): string {
 /** Model-facing report that replaces a terminated subagent's result in its parent. */
 export function confinementReport(v: Violation): string {
   return [
-    `\u26d4 [prompt-blocker] SUBAGENT TERMINATED \u2014 CONFINEMENT VIOLATION (CRITICAL RISK)`,
+    `\u26d4 [promptshield] SUBAGENT TERMINATED \u2014 CONFINEMENT VIOLATION (CRITICAL RISK)`,
     `${CONFINEMENT_MARKER}: ${violationSummary(v)}.`,
     `The subagent was shut down immediately and the attempt was blocked; ${v.path ? "the file was not accessed" : "the action did not run"}. Any output it had already produced is withheld as untrusted.`,
     `If this access is genuinely needed, delegate again and name the exact path in the delegation prompt. The terminated subagent session (${v.sessionID}) performs no further work.`,
@@ -404,7 +404,7 @@ export class Confinement {
   /**
    * Burn a quarantined session on a permission denial it received from the
    * static ruleset (which never reaches the evaluate hook). User rejections
-   * and prompt-blocker's own denials are not confinement violations.
+   * and promptshield's own denials are not confinement violations.
    */
   observeDeniedCall(input: {
     sessionID: string

@@ -1,5 +1,5 @@
 /**
- * prompt-blocker agent-surface analysis.
+ * promptshield agent-surface analysis.
  *
  * Applies the same detection to everything the agent is told about itself,
  * not only to data it reads: skill bodies, bundled helper scripts, and tool

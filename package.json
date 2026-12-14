@@ -1,12 +1,12 @@
 {
-  "name": "prompt-blocker",
+  "name": "promptshield",
   "version": "0.1.0",
   "description": "OpenCode plugin that detects and neutralizes prompt injection hidden in documents, files, images, and tool results before they reach your agent.",
   "type": "module",
   "license": "LGPL-2.1-or-later",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/psygreg/prompt-blocker.git"
+    "url": "git+https://github.com/psygreg/promptshield.git"
   },
   "keywords": [
     "opencode",
